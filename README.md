@@ -16,7 +16,7 @@ Weaving multi-manager support into your **KernelSU** so you don't have to do it 
 - **Unified 4-backend priority chain**: Automatically probes and selects the least-invasive ready backend (`proc_profile` → `dynamic_manager` → `debug_param` → `companion_lkm`).
 - **Companion LKM for stock Release kernels (`ko/ksu_mgr_switch.c`)**: Prebuilt for all 9 mainstream GKI KMIs bundled right inside the ZIP.
 - **Anti-lockout safety**:
-  - **30-second trial rollback**: Every switch runs a detached, cgroup-escaped watchdog; if you do not confirm inside the target manager within 30 seconds, it automatically rolls back (previous confirmed manager or stock default).
+  - **30-second trial rollback**: For every switch, if you do not confirm inside the target manager within 30 seconds, it automatically rolls back (previous confirmed manager or stock default).
   - **Auto-restore on manager uninstall**: A watcher on `/data/system/packages.list` immediately restores the default manager and unloads the companion LKM if the active switched manager is uninstalled.
   - **Bootloop protection & emergency recovery**: `boot_fail_count` guard across reboots, one-tap `action.sh` restore, and CLI `/data/adb/modules/ksuswitch/bin/ksuswitch restore`.
 - **APK verification & compatibility analysis**: Full APK v2/v3 signature verification, heuristic manager candidate discovery, fork compatibility grading (`Native` / `Compatible` / `VersionMismatch` / `Risky`), and explicit local signer registration for custom builds.
@@ -41,7 +41,7 @@ proc_profile       dynamic_manager   debug_param    companion_lkm
 - **Architecture**: `arm64-v8a` (`aarch64`)
 - **Android**: Android 9+ (API 28+)
 - **Root**: KernelSU (including stock `tiann/KernelSU` Release) or compatible forks (`KSU-Universal`, `BakaSU`, `KernelSU-Next`, `SukiSU`, `FinaSU`, `MKSU`, etc.)
-- **Companion LKM (Route B)**: Stock GKI kernel matching one of the bundled KMIs (`android12-5.10`, `android13-5.10`, `android13-5.15`, `android14-5.15`, `android14-6.1`, `android15-6.6`, `android16-6.12`, `android17-6.18-kg5`, `android17-6.18-kg6`), or a custom `ksu_mgr_switch.ko` built against your kernel's `KDIR`.
+- **Companion LKM**: Stock GKI kernel matching one of the bundled KMIs, or a custom `ksu_mgr_switch.ko` built against your kernel's `KDIR`.
 
 ## Installation & Usage
 

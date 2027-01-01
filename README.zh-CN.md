@@ -16,7 +16,7 @@
 - **统一四后端优先级探测**：按侵入性由低到高自动选择可用后端（`proc_profile` → `dynamic_manager` → `debug_param` → `companion_lkm`）。
 - **伴生 LKM 适配官方 Release 内核（`ko/ksu_mgr_switch.c`）**：ZIP 内直接附带全部 9 个主流 GKI KMI 的预编译模块。
 - **防失联安全机制**：
-  - **30 秒试用自动回滚**：每次切换均启动脱离 App Freezer cgroup 的独立 watchdog，30 秒内未在目标管理器中确认即自动回滚（有上次确认项则回上次确认，否则还原默认）。
+  - **30 秒试用自动回滚**：每次切换 30 秒内未在目标管理器中确认即自动回滚（有上次确认项则回上次确认，否则还原默认）。
   - **卸载目标管理器自动还原**：通过监听 `/data/system/packages.list`，若已切换的目标管理器被卸载，立即还原默认管理器并卸载伴生 LKM。
   - **开机保护与紧急恢复**：连续开机失败 `boot_fail_count` 自动回退默认；支持一键 `action.sh` 与 CLI `/data/adb/modules/ksuswitch/bin/ksuswitch restore` 恢复。
 - **APK 验签与兼容性分析**：完整校验 APK v2/v3 签名、启发式发现管理器候选、输出兼容性分级（`Native` / `Compatible` / `VersionMismatch` / `Risky`），并支持核对指纹后在本地登记自定义签名管理器。
@@ -41,7 +41,7 @@ proc_profile       dynamic_manager   debug_param    companion_lkm
 - **架构**：`arm64-v8a`（`aarch64`）
 - **Android 版本**：Android 9+（API 28+）
 - **Root 方案**：KernelSU（含官方 `tiann/KernelSU` Release）或兼容分支（`KSU-Universal`、`BakaSU`、`KernelSU-Next`、`SukiSU`、`FinaSU`、`MKSU` 等）
-- **伴生 LKM（路线 B）**：匹配内置 GKI KMI 之一（`android12-5.10`、`android13-5.10`、`android13-5.15`、`android14-5.15`、`android14-6.1`、`android15-6.6`、`android16-6.12`、`android17-6.18-kg5`、`android17-6.18-kg6`），或针对自有内核 `KDIR` 单独编译的 `ksu_mgr_switch.ko`。
+- **伴生 LKM**：匹配内置 GKI KMI 之一，或针对自有内核 `KDIR` 单独编译的 `ksu_mgr_switch.ko`。
 
 ## 安装与使用
 
