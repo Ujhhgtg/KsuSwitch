@@ -1,0 +1,138 @@
+:root {
+  color-scheme: light;
+  --inset-top: var(--window-inset-top, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+  --inset-bottom: var(--window-inset-bottom, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+
+  --ks-primary: #2864b8;
+  --ks-on-primary: #ffffff;
+  --ks-primary-container: #d6e3ff;
+  --ks-on-primary-container: #001b3e;
+  --ks-secondary: #555f71;
+  --ks-on-secondary: #ffffff;
+  --ks-secondary-container: #d9e3f8;
+  --ks-on-secondary-container: #121c2b;
+  --ks-tertiary: #6e5676;
+  --ks-on-tertiary: #ffffff;
+  --ks-tertiary-container: #f8d8fe;
+  --ks-on-tertiary-container: #271430;
+  --ks-error: #ba1a1a;
+  --ks-on-error: #ffffff;
+  --ks-error-container: #ffdad6;
+  --ks-on-error-container: #93000a;
+  --ks-surface: #f9f9ff;
+  --ks-on-surface: #191c20;
+  --ks-surface-variant: #e0e2ec;
+  --ks-on-surface-variant: #44474e;
+  --ks-outline: #74777f;
+  --ks-outline-variant: #c4c6d0;
+  --ks-surface-dim: #d9d9e0;
+  --ks-surface-bright: #f9f9ff;
+  --ks-surface-container-lowest: #ffffff;
+  --ks-surface-container-low: #f3f3fa;
+  --ks-surface-container: #ededf4;
+  --ks-surface-container-high: #e7e8ee;
+  --ks-surface-container-highest: #e2e2e9;
+  --ks-inverse-surface: #2e3036;
+  --ks-inverse-on-surface: #f0f0f7;
+  --ks-inverse-primary: #a9c7ff;
+
+  --success: #286344;
+  --success-container: #dceee1;
+  --on-success-container: #174b30;
+  --warning: #80570c;
+  --warning-container: #fff0cd;
+  --on-warning-container: #5b4008;
+
+  --motion-short: 160ms;
+  --motion-medium: 280ms;
+  --motion-spring: cubic-bezier(.2, 1.15, .35, 1);
+
+  --md-sys-color-primary: var(--primary, var(--ks-primary));
+  --md-sys-color-on-primary: var(--onPrimary, var(--ks-on-primary));
+  --md-sys-color-primary-container: var(--primaryContainer, var(--ks-primary-container));
+  --md-sys-color-on-primary-container: var(--onPrimaryContainer, var(--ks-on-primary-container));
+  --md-sys-color-secondary: var(--secondary, var(--ks-secondary));
+  --md-sys-color-on-secondary: var(--onSecondary, var(--ks-on-secondary));
+  --md-sys-color-secondary-container: var(--secondaryContainer, var(--ks-secondary-container));
+  --md-sys-color-on-secondary-container: var(--onSecondaryContainer, var(--ks-on-secondary-container));
+  --md-sys-color-tertiary: var(--tertiary, var(--ks-tertiary));
+  --md-sys-color-on-tertiary: var(--onTertiary, var(--ks-on-tertiary));
+  --md-sys-color-tertiary-container: var(--tertiaryContainer, var(--ks-tertiary-container));
+  --md-sys-color-on-tertiary-container: var(--onTertiaryContainer, var(--ks-on-tertiary-container));
+  --md-sys-color-error: var(--error, var(--ks-error));
+  --md-sys-color-on-error: var(--onError, var(--ks-on-error));
+  --md-sys-color-error-container: var(--errorContainer, var(--ks-error-container));
+  --md-sys-color-on-error-container: var(--onErrorContainer, var(--ks-on-error-container));
+  --md-sys-color-background: var(--background, var(--ks-surface));
+  --md-sys-color-on-background: var(--onBackground, var(--ks-on-surface));
+  --md-sys-color-surface: var(--surface, var(--ks-surface));
+  --md-sys-color-on-surface: var(--onSurface, var(--ks-on-surface));
+  --md-sys-color-surface-variant: var(--surfaceVariant, var(--ks-surface-variant));
+  --md-sys-color-on-surface-variant: var(--onSurfaceVariant, var(--ks-on-surface-variant));
+  --md-sys-color-outline: var(--outline, var(--ks-outline));
+  --md-sys-color-outline-variant: var(--outlineVariant, var(--ks-outline-variant));
+  --md-sys-color-shadow: var(--shadow, #000000);
+  --md-sys-color-scrim: var(--scrim, #000000);
+  --md-sys-color-inverse-surface: var(--inverseSurface, var(--ks-inverse-surface));
+  --md-sys-color-inverse-on-surface: var(--inverseOnSurface, var(--ks-inverse-on-surface));
+  --md-sys-color-inverse-primary: var(--inversePrimary, var(--ks-inverse-primary));
+  --md-sys-color-surface-dim: var(--surfaceDim, var(--ks-surface-dim));
+  --md-sys-color-surface-bright: var(--surfaceBright, var(--ks-surface-bright));
+  --md-sys-color-surface-container-lowest: var(--surfaceContainerLowest, var(--ks-surface-container-lowest));
+  --md-sys-color-surface-container-low: var(--surfaceContainerLow, var(--ks-surface-container-low));
+  --md-sys-color-surface-container: var(--surfaceContainer, var(--ks-surface-container));
+  --md-sys-color-surface-container-high: var(--surfaceContainerHigh, var(--ks-surface-container-high));
+  --md-sys-color-surface-container-highest: var(--surfaceContainerHighest, var(--ks-surface-container-highest));
+
+  --md-ref-typeface-brand: "Roboto", "Noto Sans CJK SC", "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --md-ref-typeface-plain: var(--md-ref-typeface-brand);
+  --md-sys-typescale-label-large-font: var(--md-ref-typeface-plain);
+  --md-sys-typescale-label-large-size: 14px;
+  --md-sys-typescale-label-large-weight: 500;
+  --md-sys-typescale-label-large-tracking: 0;
+  --md-sys-typescale-body-large-tracking: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ks-primary: #a9c7ff;
+    --ks-on-primary: #003063;
+    --ks-primary-container: #00468c;
+    --ks-on-primary-container: #d6e3ff;
+    --ks-secondary: #bdc7dc;
+    --ks-on-secondary: #273141;
+    --ks-secondary-container: #3e4759;
+    --ks-on-secondary-container: #d9e3f8;
+    --ks-tertiary: #dbbde2;
+    --ks-on-tertiary: #3e2846;
+    --ks-tertiary-container: #553e5d;
+    --ks-on-tertiary-container: #f8d8fe;
+    --ks-error: #ffb4ab;
+    --ks-on-error: #690005;
+    --ks-error-container: #93000a;
+    --ks-on-error-container: #ffdad6;
+    --ks-surface: #111318;
+    --ks-on-surface: #e2e2e9;
+    --ks-surface-variant: #44474e;
+    --ks-on-surface-variant: #c4c6d0;
+    --ks-outline: #8e9099;
+    --ks-outline-variant: #44474e;
+    --ks-surface-dim: #111318;
+    --ks-surface-bright: #37393e;
+    --ks-surface-container-lowest: #0c0e13;
+    --ks-surface-container-low: #191c20;
+    --ks-surface-container: #1d2024;
+    --ks-surface-container-high: #282a2f;
+    --ks-surface-container-highest: #33353a;
+    --ks-inverse-surface: #e2e2e9;
+    --ks-inverse-on-surface: #2e3036;
+    --ks-inverse-primary: #2864b8;
+    --success: #95d5aa;
+    --success-container: #213e2d;
+    --on-success-container: #b6ebc6;
+    --warning: #edc16b;
+    --warning-container: #44371c;
+    --on-warning-container: #f5d68f;
+  }
+}

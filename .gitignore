@@ -1,0 +1,14 @@
+/target
+/dist
+/prebuilt
+/webui/dist
+/webui/node_modules
+/ko/*.ko
+/ko/*.o
+/ko/*.mod
+/ko/*.mod.c
+/ko/*.mod.o
+/ko/*.symvers
+/ko/*.order
+/ko/.*.cmd
+/ko/.tmp_versions

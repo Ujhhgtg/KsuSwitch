@@ -1,0 +1,159 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release version tag (e.g. v0.2.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Verify Tests Before Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Shell syntax check
+        run: |
+          for f in module/*.sh scripts/*.sh; do
+            bash -n "$f"
+          done
+
+      - name: Rust checks & tests
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --target aarch64-linux-android -p ksuswitch -- -D warnings
+          cargo test --workspace
+
+      - name: WebUI build check
+        working-directory: webui
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+  build-ko:
+    name: Build companion LKM (${{ matrix.kmi }})
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kmi:
+          - android12-5.10
+          - android13-5.10
+          - android13-5.15
+          - android14-5.15
+          - android14-6.1
+          - android15-6.6
+          - android16-6.12
+          - android17-6.18-kg5
+          - android17-6.18-kg6
+    container:
+      image: ghcr.io/ylarod/ddk-min:${{ matrix.kmi }}-20261202
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build & strip ksu_mgr_switch.ko
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd ko
+          CC=clang make
+          mkdir -p "$GITHUB_WORKSPACE/out/ko"
+          OUT="$GITHUB_WORKSPACE/out/ko/ksu_mgr_switch-${{ matrix.kmi }}.ko"
+          cp ksu_mgr_switch.ko "$OUT"
+          llvm-strip -d "$OUT"
+          ls -lh "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ko-${{ matrix.kmi }}
+          path: out/ko/ksu_mgr_switch-${{ matrix.kmi }}.ko
+
+  build:
+    name: Build & Publish Release Artifacts
+    needs: [test, build-ko]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install zip & unzip
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zip unzip
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Download all companion LKMs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ko-*
+          merge-multiple: true
+          path: prebuilt/ko
+
+      - name: Verify all 9 KMI LKMs present
+        run: |
+          ls -lh prebuilt/ko/*.ko
+          test "$(ls -1 prebuilt/ko/*.ko | wc -l)" -eq 9
+
+      - name: Determine release version
+        id: ver
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          CODE="$(git rev-list --count HEAD)"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Release & Debug ZIPs
+        run: |
+          chmod +x scripts/build.sh
+          ./scripts/build.sh --release --skip-ko --version "${{ steps.ver.outputs.tag }}" --version-code "${{ steps.ver.outputs.code }}"
+          ./scripts/build.sh --debug   --skip-ko --version "${{ steps.ver.outputs.tag }}" --version-code "${{ steps.ver.outputs.code }}"
+
+      - name: Verify ZIP checksums
+        run: |
+          for z in dist/ksuswitch-*.zip; do
+            (cd dist && sha256sum -c "$(basename "$z").sha256")
+          done
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          IS_PRERELEASE: ${{ contains(steps.ver.outputs.tag, '-') }}
+        run: |
+          # Immutable GitHub releases lock assets on publish; `gh release create`
+          # creates a draft, uploads all assets, and then publishes the release.
+          ARGS=(
+            "$TAG"
+            --title "KsuSwitch $TAG"
+            --generate-notes
+            --verify-tag
+          )
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            ARGS+=(--prerelease)
+          fi
+          gh release create "${ARGS[@]}" dist/ksuswitch-*.zip dist/ksuswitch-*.zip.sha256

@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/KernelSU-Modules/tools/main/schemas/module.schema.json
+schemaVersion: 1
+id: ksuswitch
+name: KsuSwitch
+summary: "Weaving multi-manager support into your KernelSU so you don't have to do it yourself or use sloppy forks"
+description: README.md
+license: MIT
+homepage: https://github.com/Ujhhgtg/KsuSwitch
+support: https://github.com/Ujhhgtg/KsuSwitch/issues
+tags:
+  - kernelsu
+  - root
+  - manager
+  - lkm
+icon: assets/icon.png
+metamodule: false
+authors:
+  - name: Ujhhgtg
+    url: https://github.com/Ujhhgtg
+compatibility:
+  androidMinApi: 28
+  architectures:
+    - arm64-v8a
+release:
+  assetPattern: "ksuswitch-*-release-arm64.zip"

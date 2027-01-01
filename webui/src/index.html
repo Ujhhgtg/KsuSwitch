@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <title>KsuSwitch</title>
+  <link rel="stylesheet" href="./styles/app.css">
+  <script type="module" src="./main.ts"></script>
+</head>
+<body>
+  <div id="loading-line" class="loading-line" role="progressbar" hidden></div>
+
+  <div class="workspace">
+    <aside class="side-nav" aria-label="Navigation">
+      <button class="nav-item" data-tab="managers" aria-current="page">
+        <span class="nav-icon"><i data-lucide="shield"></i></span>
+        <span class="nav-label" data-text="tab_managers"></span>
+      </button>
+      <button class="nav-item" data-tab="backends">
+        <span class="nav-icon"><i data-lucide="sliders-horizontal"></i></span>
+        <span class="nav-label" data-text="tab_backends"></span>
+      </button>
+      <button class="nav-item" data-tab="system">
+        <span class="nav-icon"><i data-lucide="cpu"></i></span>
+        <span class="nav-label" data-text="tab_system"></span>
+      </button>
+    </aside>
+
+    <main class="page">
+      <header class="page-heading">
+        <h1 id="title">KsuSwitch</h1>
+        <div class="page-heading-meta">
+          <span id="lkm-pill" class="meta-pill lkm" hidden>LKM</span>
+          <span id="mode" class="meta-pill preview" hidden></span>
+        </div>
+      </header>
+
+      <div id="error" class="banner danger" role="alert" hidden>
+        <i data-lucide="circle-alert"></i>
+        <span id="error-text"></span>
+      </div>
+      <div id="notice" class="banner info" role="status" hidden>
+        <i data-lucide="info"></i>
+        <span id="notice-text"></span>
+      </div>
+
+      <section id="trial-banner" class="trial-card" hidden>
+        <div class="trial-top">
+          <span class="trial-icon"><i data-lucide="timer"></i></span>
+          <div class="trial-copy">
+            <strong data-text="trial_banner_title"></strong>
+            <small id="trial-meta" class="mono"></small>
+            <small data-text="trial_banner_desc"></small>
+          </div>
+          <span id="trial-countdown" class="countdown-badge">30s</span>
+        </div>
+        <div class="trial-actions">
+          <md-text-button id="trial-cancel" data-text="trial_cancel_btn"></md-text-button>
+          <md-filled-button id="trial-confirm" data-text="trial_confirm_btn"></md-filled-button>
+        </div>
+      </section>
+
+      <!-- TAB 1: Managers -->
+      <div id="view-managers">
+        <div id="overview-card" class="runtime-overview" role="status">
+          <span id="overview-symbol" class="runtime-symbol"><i data-lucide="shield-check"></i></span>
+          <div class="runtime-copy">
+            <small data-text="current_title"></small>
+            <h2 id="current-name">—</h2>
+            <p id="current-details"></p>
+          </div>
+          <md-icon-button id="refresh" data-label="refresh"><i data-lucide="refresh-cw"></i></md-icon-button>
+        </div>
+
+        <div class="metrics">
+          <div class="metric">
+            <strong id="metric-backend">—</strong>
+            <span data-text="metric_backend_label"></span>
+          </div>
+          <div class="metric">
+            <strong id="metric-candidates">—</strong>
+            <span id="metric-candidates-label" data-text="metric_candidates_label"></span>
+          </div>
+        </div>
+
+        <section id="restore-section" class="section" hidden>
+          <div class="section-heading">
+            <h2 data-text="quick_actions"></h2>
+          </div>
+          <div class="row-list">
+            <button type="button" class="list-row" id="restore-btn">
+              <span class="row-symbol danger"><i data-lucide="rotate-ccw"></i></span>
+              <span class="row-copy">
+                <strong data-text="restore_default"></strong>
+                <small data-text="restore_desc"></small>
+              </span>
+              <i data-lucide="chevron-right" class="chevron"></i>
+              <md-ripple></md-ripple>
+            </button>
+          </div>
+        </section>
+
+        <section class="section">
+          <div class="section-heading">
+            <h2 data-text="candidates_heading"></h2>
+            <small id="candidates-count"></small>
+          </div>
+          <div id="candidates-empty" class="empty-state" hidden>
+            <i data-lucide="layers"></i>
+            <strong data-text="candidates_empty_title"></strong>
+            <p data-text="candidates_empty"></p>
+          </div>
+          <div id="candidate-list" class="row-list"></div>
+        </section>
+
+        <section class="section">
+          <div class="section-heading">
+            <h2 data-text="manual_heading"></h2>
+          </div>
+          <div class="setting-list">
+            <form id="manual-form" class="setting-row">
+              <div class="field-row">
+                <label class="field-input-wrap">
+                  <i data-lucide="search"></i>
+                  <input id="manual-pkg" type="search" data-label="manual_placeholder" autocomplete="off" spellcheck="false">
+                </label>
+                <md-filled-tonal-button id="manual-inspect" type="submit" data-text="inspect_btn"></md-filled-tonal-button>
+              </div>
+            </form>
+            <form id="user-form" class="setting-row choice-row">
+              <div class="choice-head">
+                <span class="row-symbol plain"><i data-lucide="users"></i></span>
+                <span class="row-copy">
+                  <strong data-text="user_label"></strong>
+                  <small data-text="user_desc"></small>
+                </span>
+              </div>
+              <div class="field-row">
+                <label class="field-input-wrap">
+                  <input id="user-input" type="number" value="0" min="0" max="42949" required>
+                </label>
+                <md-filled-tonal-button id="load-user" type="submit" data-text="load_user_btn"></md-filled-tonal-button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </div>
+
+      <!-- TAB 2: Backends & Settings -->
+      <div id="view-backends" hidden>
+        <section class="section">
+          <div class="section-heading">
+            <h2 data-text="backends_heading"></h2>
+          </div>
+          <div id="probe-list" class="row-list"></div>
+        </section>
+
+        <section id="lkm-settings-section" class="section" hidden>
+          <div class="section-heading">
+            <h2 data-text="lkm_heading"></h2>
+          </div>
+          <div class="setting-list">
+            <label id="lkm-lock-row" class="setting-row" for="lkm-lock-switch">
+              <span class="row-symbol"><i data-lucide="lock"></i></span>
+              <span class="row-copy">
+                <strong data-text="lkm_rescan_label"></strong>
+                <small id="lkm-lock-desc" data-text="lkm_rescan_desc"></small>
+              </span>
+              <md-switch id="lkm-lock-switch" icons></md-switch>
+              <md-ripple></md-ripple>
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <!-- TAB 3: System & About -->
+      <div id="view-system" hidden>
+        <div class="about-identity">
+          <img class="about-icon" src="./icon.svg" alt="KsuSwitch" width="56" height="56">
+          <div>
+            <h2>KsuSwitch <small id="about-version" style="display:inline;font-weight:400;opacity:.75"></small></h2>
+            <p data-text="about_desc"></p>
+          </div>
+        </div>
+
+        <div class="info-columns">
+          <section class="section">
+            <div class="section-heading">
+              <h2 data-text="env_heading"></h2>
+            </div>
+            <dl id="env-info-list" class="info-list"></dl>
+          </section>
+
+          <section class="section">
+            <div class="section-heading">
+              <h2 data-text="lkm_heading"></h2>
+            </div>
+            <dl id="lkm-info-list" class="info-list"></dl>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <nav class="bottom-nav" aria-label="Navigation">
+    <button class="nav-item" data-tab="managers" aria-current="page">
+      <span class="nav-icon"><i data-lucide="shield"></i></span>
+      <span class="nav-label" data-text="tab_managers"></span>
+    </button>
+    <button class="nav-item" data-tab="backends">
+      <span class="nav-icon"><i data-lucide="sliders-horizontal"></i></span>
+      <span class="nav-label" data-text="tab_backends"></span>
+    </button>
+    <button class="nav-item" data-tab="system">
+      <span class="nav-icon"><i data-lucide="cpu"></i></span>
+      <span class="nav-label" data-text="tab_system"></span>
+    </button>
+  </nav>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <dialog id="detail-dialog" class="detail-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-header">
+      <h2 id="dialog-title"></h2>
+      <md-icon-button id="dialog-close" data-label="close"><i data-lucide="x"></i></md-icon-button>
+    </div>
+    <div id="dialog-body" class="dialog-body" aria-live="polite"></div>
+  </dialog>
+</body>
+</html>
