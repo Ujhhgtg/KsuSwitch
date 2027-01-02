@@ -123,8 +123,8 @@ pub fn builtin_profiles() -> Vec<ForkProfile> {
         },
         ForkProfile {
             id: "sukisu".into(),
-            name: "SukiSU".into(),
-            package: "com.sukisu.ultra".into(),
+            name: "SukiSU Nova".into(),
+            package: "com.sukisu.nova".into(),
             signer_sha256: "947ae944f3de4ed4c21a7e4f7953ecf351bfa2b36239da37a34111ad29993eef"
                 .into(),
             min_ksu_version: Some(12000),
@@ -142,8 +142,8 @@ pub fn builtin_profiles() -> Vec<ForkProfile> {
         ForkProfile {
             id: "mksu".into(),
             name: "MKSU".into(),
-            package: "me.weishu.kernelsu".into(),
-            signer_sha256: "5ec1aac14756195a3d74b7615a570080c4c3f348b0a1704d84d1a0009096d349"
+            package: "io.github.a13e300.mksu".into(),
+            signer_sha256: "7e0c6d7278a3bb8e364e0fcba95afaf3666cf5ff3c245a3b63c8833bd0445cc4"
                 .into(),
             min_ksu_version: Some(11000),
             min_uapi_version: None,

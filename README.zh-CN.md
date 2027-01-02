@@ -40,7 +40,7 @@ proc_profile       dynamic_manager   debug_param    companion_lkm
 
 - **架构**：`arm64-v8a`（`aarch64`）
 - **Android 版本**：Android 9+（API 28+）
-- **Root 方案**：KernelSU（含官方 `tiann/KernelSU` Release）或兼容分支（`KSU-Universal`、`BakaSU`、`KernelSU-Next`、`SukiSU`、`FinaSU`、`MKSU` 等）
+- **Root 方案**：KernelSU（含官方 `tiann/KernelSU` Release）或兼容分支（`KSU-Universal`、`BakaSU`、`KernelSU-Next`、`SukiSU Nova`、`FinaSU`、`MKSU` 等）
 - **伴生 LKM**：匹配内置 GKI KMI 之一，或针对自有内核 `KDIR` 单独编译的 `ksu_mgr_switch.ko`。
 
 ## 安装与使用

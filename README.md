@@ -40,7 +40,7 @@ proc_profile       dynamic_manager   debug_param    companion_lkm
 
 - **Architecture**: `arm64-v8a` (`aarch64`)
 - **Android**: Android 9+ (API 28+)
-- **Root**: KernelSU (including stock `tiann/KernelSU` Release) or compatible forks (`KSU-Universal`, `BakaSU`, `KernelSU-Next`, `SukiSU`, `FinaSU`, `MKSU`, etc.)
+- **Root**: KernelSU (including stock `tiann/KernelSU` Release) or compatible forks (`KSU-Universal`, `BakaSU`, `KernelSU-Next`, `SukiSU Nova`, `FinaSU`, `MKSU`, etc.)
 - **Companion LKM**: Stock GKI kernel matching one of the bundled KMIs, or a custom `ksu_mgr_switch.ko` built against your kernel's `KDIR`.
 
 ## Installation & Usage
