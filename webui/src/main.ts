@@ -57,9 +57,20 @@ let activeUser = 0;
 let activeTab: TabId = "managers";
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 let rollbackCheckTimer: ReturnType<typeof setTimeout> | null = null;
-let switchedAway = false;
+let initiatedTrial: string | null = null;
+let expirationRefreshes = 0;
 let titleTapCount = 0;
 let titleTapTimer: ReturnType<typeof setTimeout> | null = null;
+
+function rememberTrial(id: string | null) {
+  initiatedTrial = id;
+  try {
+    if (id) sessionStorage.setItem("ksuswitch.trial", id);
+    else sessionStorage.removeItem("ksuswitch.trial");
+  } catch {
+    // Some manager WebViews disable DOM storage.
+  }
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -255,33 +266,43 @@ function renderTrial(data: Status) {
   const banner = byId("trial-banner");
   const trial = data.state.trial;
   if (!trial) {
+    rememberTrial(null);
+    expirationRefreshes = 0;
     banner.hidden = true;
     return;
   }
   banner.hidden = false;
   byId("trial-meta").textContent = `${trial.package} · UID ${trial.uid} · ${label(trial.backend)}`;
-  let remaining = Math.max(0, Math.ceil(trial.remaining_ms / 1000));
+  const deadline = Date.now() + trial.remaining_ms;
   const badge = byId("trial-countdown");
-  badge.textContent = `${remaining}s`;
-
-  if (remaining > 0) {
-    countdownTimer = setInterval(() => {
-      remaining = Math.max(0, remaining - 1);
-      badge.textContent = `${remaining}s`;
-      if (remaining === 0) {
-        stopCountdown();
+  const confirm = byId("trial-confirm");
+  confirm.hidden = initiatedTrial === trial.id || data.state.recovering;
+  function tick() {
+    const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    badge.textContent = `${remaining}s`;
+    confirm.toggleAttribute("disabled", remaining === 0);
+    if (remaining === 0) {
+      stopCountdown();
+      if (expirationRefreshes < 3) {
+        expirationRefreshes++;
         rollbackCheckTimer = setTimeout(() => {
-          void refresh(activeUser, switchedAway);
+          void refresh(activeUser, initiatedTrial !== null);
         }, 1500);
+      } else {
+        showError(t("rollback_pending"));
       }
-    }, 1000);
+    }
   }
+  if (trial.remaining_ms > 0) {
+    expirationRefreshes = 0;
+    countdownTimer = setInterval(tick, 500);
+  }
+  tick();
 
-  byId("trial-confirm").onclick = async () => {
+  confirm.onclick = async () => {
     try {
       showError(null);
       await confirmTrial(trial.id);
-      switchedAway = false;
       showNotice(null);
       showToast(t("confirmed_toast"));
       await refresh(activeUser);
@@ -293,10 +314,12 @@ function renderTrial(data: Status) {
   byId("trial-cancel").onclick = async () => {
     try {
       showError(null);
-      await cancelTrial();
-      switchedAway = true;
-      showToast(t("restored_toast"));
-      showNotice(t("restored_notice"));
+      const state = await cancelTrial();
+      renderTrial({ ...data, state });
+      const previous = state.confirmed?.package;
+      const message = previous ? t("restored_previous").replace("%s", previous) : t("restored_toast");
+      showToast(message);
+      showNotice(previous ? message : t("restored_notice"));
       await refresh(activeUser, true);
     } catch (err) {
       showError(String(err));
@@ -445,14 +468,14 @@ async function openInspectDialog(userId: number, pkg: string, candidate?: Candid
       const switchBtn = document.createElement("md-filled-button");
       const suffix = t("switch_trial_suffix").replace("%d", "30");
       switchBtn.textContent = isCurrent ? t("already_current_btn") : t("switch_btn") + suffix;
-      switchBtn.toggleAttribute("disabled", isCurrent || Boolean(st?.state.trial));
+      switchBtn.toggleAttribute("disabled", isCurrent || Boolean(st?.state.trial || st?.state.recovering));
       switchBtn.onclick = async () => {
         try {
           switchBtn.toggleAttribute("disabled", true);
           showError(null);
           const nextState = await applyManager(pkg, userId, st?.config.preferred_backend);
           dialog.close();
-          switchedAway = true;
+          rememberTrial(nextState.trial?.id ?? null);
           if (currentStatus) {
             currentStatus.state = nextState;
             currentStatus.current = pkg;
@@ -579,8 +602,7 @@ async function refresh(user: number, silentOnError = false) {
   if (!silentOnError) showError(null);
   try {
     const data = await getStatus(user);
-    switchedAway = false;
-    showNotice(null);
+    if (initiatedTrial !== (data.state.trial?.id ?? null)) showNotice(null);
     currentStatus = data;
     activeUser = data.user_id;
     userInput.value = String(activeUser);
@@ -605,7 +627,7 @@ async function refresh(user: number, silentOnError = false) {
     byId("candidates-count").textContent = `${data.apps.length} / ${data.all_apps_count}`;
 
     const canRestore = Boolean(
-      data.state.confirmed || data.state.baseline || data.state.trial || data.lkm?.loaded
+      data.state.confirmed || data.state.baseline || data.state.trial || data.state.recovering || data.lkm?.loaded
     );
     byId("restore-section").hidden = !canRestore;
 
@@ -681,13 +703,18 @@ byId("title").onclick = () => {
 };
 byId("dialog-close").onclick = () => dialog.close();
 byId("refresh").onclick = () => void refresh(activeUser);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void refresh(activeUser, initiatedTrial !== null);
+});
 
 byId("restore-btn").onclick = async () => {
   if (!window.confirm(t("restore_confirm"))) return;
   try {
     showError(null);
     await restoreDefault();
-    switchedAway = true;
+    rememberTrial(null);
+    stopCountdown();
+    byId("trial-banner").hidden = true;
     showToast(t("restored_toast"));
     showNotice(t("restored_notice"));
     await refresh(activeUser, true);
@@ -719,5 +746,10 @@ byId("user-form").onsubmit = event => {
 };
 byId("load-user").onclick = submitUser;
 
+try {
+  initiatedTrial = sessionStorage.getItem("ksuswitch.trial");
+} catch {
+  // In-memory tracking still covers navigation within this WebView.
+}
 showTab(activeTab);
 void refresh(0);

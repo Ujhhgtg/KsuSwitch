@@ -404,19 +404,18 @@ fn load_companion_lkm(ko_path: &Path, driver: Option<&KsuDriver>) -> Result<()> 
     Ok(())
 }
 
-fn unload_companion_lkm() -> bool {
-    if !Path::new(LKM_SYSFS_DIR).exists() {
-        return true;
-    }
-    if delete_module_by_name(LKM_NAME).is_ok() {
-        return true;
+fn unload_companion_lkm() -> Result<()> {
+    let dir = Path::new(LKM_SYSFS_DIR);
+    if !dir.try_exists()? || delete_module_by_name(LKM_NAME).is_ok() {
+        return Ok(());
     }
     if let Ok(out) = Command::new("/system/bin/rmmod").arg(LKM_NAME).output()
         && out.status.success()
     {
-        return true;
+        return Ok(());
     }
-    !Path::new(LKM_SYSFS_DIR).exists()
+    ensure!(!dir.try_exists()?, "lkm_unload_failed");
+    Ok(())
 }
 
 pub fn probe_all(
@@ -626,6 +625,32 @@ pub fn select_backend(probes: &[BackendProbe], preferred: Option<BackendId>) -> 
     None
 }
 
+pub fn profile_request(app: &InstalledApp) -> Result<String> {
+    let path = app.base_apk().to_str().context("apk_path_invalid")?;
+    ensure!(
+        path.starts_with("/data/app/")
+            && path.ends_with("/base.apk")
+            && !path.contains(char::is_whitespace),
+        "apk_path_invalid"
+    );
+    Ok(format!("{} {} {}", app.package, app.uid, path))
+}
+
+fn write_profile(app: &InstalledApp) -> Result<()> {
+    let request = profile_request(app)?;
+    let mut node = fs::OpenOptions::new()
+        .write(true)
+        .open(PROC_PROFILE_PATH)
+        .context("open /proc/kernelsu_manager")?;
+    ensure!(
+        node.write(request.as_bytes())? == request.len(),
+        "short_write"
+    );
+    let verified = parse_profile(&fs::read_to_string(PROC_PROFILE_PATH)?)?;
+    ensure!(verified.package == app.package, "readback_mismatch");
+    Ok(())
+}
+
 pub fn apply_backend(
     backend: BackendId,
     target: &ApplyTarget<'_>,
@@ -636,27 +661,7 @@ pub fn apply_backend(
     ensure!(is_ordinary_app_uid(target.app.uid), "invalid_uid");
 
     match backend {
-        BackendId::ProcProfile => {
-            let path = target.app.base_apk().to_str().context("apk_path_invalid")?;
-            ensure!(
-                path.starts_with("/data/app/")
-                    && path.ends_with("/base.apk")
-                    && !path.contains(char::is_whitespace),
-                "apk_path_invalid"
-            );
-            let request = format!("{} {} {}", target.app.package, target.app.uid, path);
-            let mut node = fs::OpenOptions::new()
-                .write(true)
-                .open(PROC_PROFILE_PATH)
-                .context("open /proc/kernelsu_manager")?;
-            ensure!(
-                node.write(request.as_bytes())? == request.len(),
-                "short_write"
-            );
-            let verified = parse_profile(&fs::read_to_string(PROC_PROFILE_PATH)?)?;
-            ensure!(verified.package == target.app.package, "readback_mismatch");
-            Ok(())
-        }
+        BackendId::ProcProfile => write_profile(target.app),
         BackendId::DynamicManager => {
             let drv = driver.context("driver_unavailable")?;
             let size = target.apk.v2_cert_size.context("v2_sig_required")?;
@@ -672,6 +677,12 @@ pub fn apply_backend(
                 drv.dynamic_manager_set(size, hash, false)?;
             }
 
+            // A failed GET after a successful SET still needs rollback. The
+            // restore path rechecks ownership before touching the live value.
+            *dm_owned_out = Some(DmOwned {
+                size,
+                hash: hash.to_owned(),
+            });
             let readback = drv
                 .dynamic_manager_get()
                 .context("dynamic_manager readback failed")?;
@@ -679,10 +690,6 @@ pub fn apply_backend(
                 readback.size == size && readback.hash_str() == Some(hash),
                 "readback_mismatch"
             );
-            *dm_owned_out = Some(DmOwned {
-                size,
-                hash: hash.to_owned(),
-            });
             let _ = drv.refresh_mark();
             Ok(())
         }
@@ -731,6 +738,44 @@ pub fn apply_backend(
     }
 }
 
+pub fn needs_baseline_lookup(backend: BackendId) -> io::Result<bool> {
+    match backend {
+        BackendId::ProcProfile => Path::new(PROC_PROFILE_PATH).try_exists(),
+        BackendId::DebugParam => Path::new(DEBUG_PARAM_PATH).try_exists(),
+        _ => Ok(false),
+    }
+}
+
+fn restore_debug_param(
+    path: &Path,
+    app: Option<&InstalledApp>,
+    driver: Option<&KsuDriver>,
+) -> Result<()> {
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    // The parameter is unsigned. Invalidate a missing manager using KernelSU's
+    // sentinel so an app ID of zero is never installed as the replacement.
+    let expected = app.map_or(KSU_INVALID_APPID, |app| app.appid);
+    if let Err(err) = fs::write(path, format!("{expected}\n")) {
+        let Some(app) = app else {
+            return Err(err).context("debug_restore_failed");
+        };
+        let out = Command::new(KSUD_PATH)
+            .args(["debug", "set-manager", &app.package])
+            .output()
+            .context("ksud_missing")?;
+        ensure!(out.status.success(), "debug_restore_failed");
+    }
+    if let Some(drv) = driver {
+        if let Ok(appid) = drv.get_manager_appid() {
+            ensure!(appid == expected, "readback_mismatch");
+        }
+        let _ = drv.refresh_mark();
+    }
+    Ok(())
+}
+
 pub fn restore_backend_default(
     backend: BackendId,
     baseline_app: Option<&InstalledApp>,
@@ -739,17 +784,9 @@ pub fn restore_backend_default(
 ) -> Result<RestoreOutcome> {
     match backend {
         BackendId::ProcProfile => {
-            let app = baseline_app.context("baseline_missing")?;
-            let path = app.base_apk().to_str().context("apk_path_invalid")?;
-            let request = format!("{} {} {}", app.package, app.uid, path);
-            let mut node = fs::OpenOptions::new()
-                .write(true)
-                .open(PROC_PROFILE_PATH)
-                .context("open /proc/kernelsu_manager")?;
-            ensure!(
-                node.write(request.as_bytes())? == request.len(),
-                "short_write"
-            );
+            if Path::new(PROC_PROFILE_PATH).try_exists()? {
+                write_profile(baseline_app.context("baseline_missing")?)?;
+            }
             Ok(RestoreOutcome {
                 cleared: true,
                 lkm_unloaded: None,
@@ -763,13 +800,36 @@ pub fn restore_backend_default(
                 });
             };
             let drv = driver.context("driver_unavailable")?;
-            if let Ok(cur) = drv.dynamic_manager_get()
-                && cur.size != 0
-                && (cur.size != owned.size || cur.hash_str() != Some(owned.hash.as_str()))
-            {
-                bail!("external_change");
+            match drv.dynamic_manager_get() {
+                Ok(cur) => {
+                    if cur.size == 0 {
+                        *dm_owned = None;
+                        return Ok(RestoreOutcome {
+                            cleared: true,
+                            lkm_unloaded: None,
+                        });
+                    }
+                    if cur.size != owned.size || cur.hash_str() != Some(owned.hash.as_str()) {
+                        bail!("external_change");
+                    }
+                }
+                Err(err)
+                    if matches!(
+                        err.raw_os_error(),
+                        Some(libc::ENOTTY | libc::EINVAL | libc::EOPNOTSUPP | libc::ENOENT)
+                    ) =>
+                {
+                    // New kernel no longer exposes dynamic_manager ioctl; treat as cleared.
+                    *dm_owned = None;
+                    return Ok(RestoreOutcome {
+                        cleared: true,
+                        lkm_unloaded: None,
+                    });
+                }
+                Err(err) => return Err(err.into()),
             }
             drv.dynamic_manager_wipe()?;
+            ensure!(drv.dynamic_manager_get()?.size == 0, "readback_mismatch");
             *dm_owned = None;
             let _ = drv.refresh_mark();
             Ok(RestoreOutcome {
@@ -778,18 +838,7 @@ pub fn restore_backend_default(
             })
         }
         BackendId::DebugParam => {
-            if let Some(app) = baseline_app {
-                if fs::write(DEBUG_PARAM_PATH, format!("{}\n", app.appid)).is_err() {
-                    let _ = Command::new(KSUD_PATH)
-                        .args(["debug", "set-manager", &app.package])
-                        .status();
-                }
-            } else {
-                let _ = fs::write(DEBUG_PARAM_PATH, "0\n");
-            }
-            if let Some(drv) = driver {
-                let _ = drv.refresh_mark();
-            }
+            restore_debug_param(Path::new(DEBUG_PARAM_PATH), baseline_app, driver)?;
             Ok(RestoreOutcome {
                 cleared: true,
                 lkm_unloaded: None,
@@ -797,16 +846,16 @@ pub fn restore_backend_default(
         }
         BackendId::CompanionLkm => {
             let uid_path = Path::new(LKM_SYSFS_DIR).join("uid");
-            if uid_path.is_file() {
+            if uid_path.try_exists()? {
                 fs::write(&uid_path, "0\n").context("lkm_clear_uid")?;
             }
-            let unloaded = unload_companion_lkm();
+            unload_companion_lkm()?;
             if let Some(drv) = driver {
                 let _ = drv.refresh_mark();
             }
             Ok(RestoreOutcome {
                 cleared: true,
-                lkm_unloaded: Some(unloaded),
+                lkm_unloaded: Some(true),
             })
         }
     }
@@ -815,6 +864,23 @@ pub fn restore_backend_default(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_restore_handles_removed_node_and_missing_manager() {
+        let path = std::env::temp_dir().join(format!("ksuswitch-debug-{}", std::process::id()));
+        restore_debug_param(&path, None, None).unwrap();
+        assert!(!path.exists());
+        fs::write(&path, "10123\n").unwrap();
+        restore_debug_param(&path, None, None).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap().trim(),
+            KSU_INVALID_APPID.to_string()
+        );
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(restore_debug_param(&path, None, None).is_err());
+        fs::remove_dir(&path).unwrap();
+    }
 
     #[test]
     fn parses_lkm_status_output() {

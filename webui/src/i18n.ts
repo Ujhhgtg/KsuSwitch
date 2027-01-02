@@ -204,6 +204,16 @@ const messages: Record<string, readonly [zhCN: string, zhHant: string, en: strin
     "已有進行中的試用或還原工作",
     "Another trial or recovery is in progress",
   ],
+  baseline_missing: [
+    "无法验证默认管理器，请先检查其安装状态",
+    "無法驗證預設管理器，請先檢查其安裝狀態",
+    "Cannot verify the default manager. Check its installation.",
+  ],
+  rollback_pending: [
+    "回滚尚未完成，请刷新或重试恢复",
+    "回滾尚未完成，請重新整理或重試還原",
+    "Rollback is still pending. Refresh or retry recovery.",
+  ],
   already_active: [
     "该应用已是当前生效管理器",
     "該應用程式已是目前的生效管理器",
@@ -254,6 +264,7 @@ const messages: Record<string, readonly [zhCN: string, zhHant: string, en: strin
     "Restore the default manager used before switching?",
   ],
   restored_toast: ["已恢复默认管理器", "已還原預設管理器", "Default manager restored"],
+  restored_previous: ["已回到上次确认的管理器 %s", "已回到上次確認的管理器 %s", "Restored previous manager %s"],
   confirmed_toast: ["已确认保留当前管理器", "已確認保留目前管理器", "Manager selection confirmed"],
   saved_toast: ["设置已保存", "設定已儲存", "Settings saved"],
   registered_toast: ["已登记为本地可信管理器", "已登記為本機可信管理器", "Registered as locally trusted"],
@@ -267,7 +278,7 @@ const messages: Record<string, readonly [zhCN: string, zhHant: string, en: strin
     "Confirm inside the target manager before timeout or it rolls back automatically.",
   ],
   trial_confirm_btn: ["确认保留", "確認保留", "Confirm"],
-  trial_cancel_btn: ["取消回滚", "取消回滾", "Rollback"],
+  trial_cancel_btn: ["取消试用并回滚", "取消試用並回滾", "Roll back"],
 
   // Candidates & Manual Lookup
   candidates_heading: ["管理器候选", "管理器候選", "Manager candidates"],

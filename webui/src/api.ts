@@ -26,6 +26,7 @@ function validateBackend(backend: string) {
 }
 
 let previewState: Status | null = null;
+let previewDeadline = 0;
 
 function makePreviewStatus(user: number): Status {
   if (previewState && previewState.user_id === user) return previewState;
@@ -136,7 +137,12 @@ function makePreviewStatus(user: number): Status {
 export async function getStatus(user: number): Promise<Status> {
   validateUser(user);
   if (process.env.NODE_ENV !== "production" && preview) {
-    return structuredClone(makePreviewStatus(user));
+    const state = makePreviewStatus(user);
+    if (state.state.trial) {
+      state.state.trial.remaining_ms = Math.max(0, previewDeadline - Date.now());
+      if (state.state.trial.remaining_ms === 0) await cancelTrial();
+    }
+    return structuredClone(state);
   }
   const data = await read<Status>(`status ${user}`);
   const names = labels(
@@ -226,6 +232,7 @@ export async function applyManager(
     const st = makePreviewStatus(userId);
     const target = st.apps.find(a => a.package === pkg);
     if (target) {
+      previewDeadline = Date.now() + 30_000;
       st.state.trial = {
         id: "preview-trial-1",
         package: pkg,
@@ -252,17 +259,20 @@ export async function applyManager(
   return read<StateView>(`apply ${pkg} --user ${userId}${backendFlag}`);
 }
 
-export async function cancelTrial(): Promise<void> {
+export async function cancelTrial(): Promise<StateView> {
   if (process.env.NODE_ENV !== "production" && preview) {
-    if (previewState) {
-      const prev = previewState.state.confirmed?.package ?? "me.weishu.kernelsu";
+    if (!previewState) throw new Error(t("no_trial"));
+    const prev = previewState.state.confirmed;
+    if (prev) {
       previewState.state.trial = null;
-      previewState.current = prev;
-      for (const a of previewState.apps) a.current = a.package === prev;
-    }
-    return;
+      previewState.current = prev.package;
+      if (previewState.lkm) previewState.lkm.uid = prev.uid;
+      for (const a of previewState.apps) a.current = a.package === prev.package;
+    } else await restoreDefault();
+    return structuredClone(previewState.state);
   }
-  await read("cancel");
+  const result = await read<{ state: StateView }>("cancel");
+  return result.state;
 }
 
 export async function confirmTrial(trialId: string): Promise<void> {

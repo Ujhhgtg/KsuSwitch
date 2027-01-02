@@ -13,7 +13,7 @@ use ksuswitch_core::{
     uapi::{KSU_INVALID_APPID, KsuDriver, is_ordinary_app_uid},
 };
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, os::unix::fs::MetadataExt, path::Path};
+use std::{collections::BTreeMap, fs, os::unix::fs::MetadataExt, path::Path, str::FromStr};
 
 pub fn sdk() -> Result<i32> {
     Ok(command("/system/bin/getprop", &["ro.build.version.sdk"])?
@@ -63,6 +63,24 @@ pub struct Device {
 }
 
 impl Device {
+    #[cfg(test)]
+    pub fn test_device() -> Self {
+        Self {
+            apps: Vec::new(),
+            sdk: 35,
+            release: String::new(),
+            kmi: kmi::parse_release(""),
+            caps: None,
+            backend: Some(BackendId::ProcProfile),
+            current: None,
+            current_appid: None,
+            profile: Value::Null,
+            probes: Vec::new(),
+            lkm: None,
+            driver: None,
+        }
+    }
+
     pub fn load(preferred_backend: Option<BackendId>, dm_owned: Option<&DmOwned>) -> Result<Self> {
         let apps = installed(0)?;
         let sdk = sdk()?;
@@ -284,21 +302,87 @@ impl Device {
         )
     }
 
+    fn installed_selection(&self, selection: &Selection) -> Result<Option<InstalledApp>> {
+        let other;
+        let apps = if selection.user_id == 0 {
+            &self.apps
+        } else {
+            other = installed(selection.user_id)?;
+            &other
+        };
+        if !apps.iter().any(|a| a.package == selection.package) {
+            return Ok(None);
+        }
+        Ok(Some(find_app(apps, &selection.package)?.clone()))
+    }
+
+    fn saved_app(&self, selection: &Selection) -> Result<Option<(InstalledApp, VerifiedApk)>> {
+        let Some(app) = self.installed_selection(selection)? else {
+            return Ok(None);
+        };
+        let apk = match app.verify(self.sdk) {
+            Ok(apk) => apk,
+            Err(e) if e.is::<std::io::Error>() => return Err(e),
+            Err(_) => return Ok(None),
+        };
+        if !selection.signer_sha256.iter().eq(apk.signer_sha256.iter()) {
+            return Ok(None);
+        }
+        Ok(Some((app, apk)))
+    }
+
+    pub fn previous_target(
+        &self,
+        prev: &Selection,
+    ) -> Result<Option<(InstalledApp, VerifiedApk, BackendId)>> {
+        let backend = BackendId::from_str(&prev.backend)?;
+        let probe = self
+            .probes
+            .iter()
+            .find(|p| p.id == backend)
+            .context("unknown_backend")?;
+        match probe.state {
+            backends::ProbeState::Error => bail!(probe.reason),
+            backends::ProbeState::Conflict | backends::ProbeState::Unsupported => return Ok(None),
+            backends::ProbeState::Ready => {}
+        }
+        let Some((app, apk)) = self.saved_app(prev)? else {
+            return Ok(None);
+        };
+        if app.uid != prev.uid
+            || (backend == BackendId::DynamicManager && !apk.sig_valid_for_ksu)
+            || (backend == BackendId::ProcProfile && backends::profile_request(&app).is_err())
+        {
+            return Ok(None);
+        }
+        Ok(Some((app, apk, backend)))
+    }
+
+    pub fn baseline_app(&self, baseline: &Selection) -> Result<Option<InstalledApp>> {
+        let Some(app) = self.installed_selection(baseline)? else {
+            return Ok(None);
+        };
+        let apk = app.verify(self.sdk)?;
+        ensure!(
+            baseline.signer_sha256.iter().eq(apk.signer_sha256.iter()),
+            "identity_changed"
+        );
+        Ok(Some(app))
+    }
+
     pub fn restore_default(
         &self,
         backend: BackendId,
         baseline: Option<&Selection>,
         dm_owned: &mut Option<DmOwned>,
     ) -> Result<backends::RestoreOutcome> {
-        let baseline_app = baseline.and_then(|sel| {
-            if sel.user_id == 0 {
-                self.apps.iter().find(|a| a.package == sel.package).cloned()
-            } else {
-                installed(sel.user_id)
-                    .ok()
-                    .and_then(|list| list.into_iter().find(|a| a.package == sel.package))
-            }
-        });
+        let baseline_app = if let Some(sel) = baseline
+            && backends::needs_baseline_lookup(backend)?
+        {
+            self.baseline_app(sel)?
+        } else {
+            None
+        };
         backends::restore_backend_default(
             backend,
             baseline_app.as_ref(),

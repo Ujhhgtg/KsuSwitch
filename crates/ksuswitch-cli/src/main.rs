@@ -213,6 +213,17 @@ fn handle_apply(store: &mut Store, args: &[String]) -> Result<serde_json::Value>
     store.state.view()
 }
 
+fn uninstall(dir: &Path) -> Result<serde_json::Value> {
+    let mut store = Store::open(dir)?;
+    let outcome = store.restore()?;
+    fs::remove_dir_all(dir).context("remove KsuSwitch state")?;
+    Ok(json!({
+        "cleared": outcome.cleared,
+        "lkm_unloaded": outcome.lkm_unloaded,
+        "uninstalled": true,
+    }))
+}
+
 fn update(args: &[String]) -> Result<serde_json::Value> {
     let mut store = Store::open(Path::new(DIR))?;
     match args[0].as_str() {
@@ -254,20 +265,8 @@ fn update(args: &[String]) -> Result<serde_json::Value> {
                 "state": store.state.view()?,
             }));
         }
-        "restore" | "uninstall" if args.len() == 1 => {
-            let device = Device::load(
-                store.config.preferred_backend,
-                store.state.dm_owned.as_ref(),
-            )?;
-            let outcome = store.rollback(&device, true)?;
-            if args[0] == "uninstall" {
-                let _ = fs::remove_dir_all(DIR);
-                return Ok(json!({
-                    "cleared": outcome.cleared,
-                    "lkm_unloaded": outcome.lkm_unloaded,
-                    "uninstalled": true,
-                }));
-            }
+        "restore" if args.len() == 1 => {
+            let outcome = store.restore()?;
             return Ok(json!({
                 "cleared": outcome.cleared,
                 "lkm_unloaded": outcome.lkm_unloaded,
@@ -315,9 +314,14 @@ fn run() -> Result<()> {
         }
         Some("watch") if args.len() == 2 => return state::watch(&args[1]),
         Some("monitor") if args.len() == 1 => return state::monitor(),
+        Some("uninstall") if args.len() == 1 => {
+            let dir = Path::new(DIR);
+            uninstall(dir)
+                .inspect_err(|err| state::append_log(dir, &format!("uninstall failed: {err:#}")))?
+        }
         Some(
             "config" | "apply" | "confirm" | "cancel" | "register" | "forget" | "restore"
-            | "prepare" | "resume" | "completed" | "uninstall",
+            | "prepare" | "resume" | "completed",
         ) => update(&args)?,
         _ => bail!("{USAGE}"),
     };
