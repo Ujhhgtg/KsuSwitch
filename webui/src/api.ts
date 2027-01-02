@@ -32,7 +32,7 @@ function makePreviewStatus(user: number): Status {
   if (previewState && previewState.user_id === user) return previewState;
   const baseUid = user * 100000;
   previewState = {
-    version: "0.1.0-dev",
+    version: "0.2.0-dev",
     user_id: user,
     kernel: "6.6.56-android15-8-g1234abcd",
     kmi: {
