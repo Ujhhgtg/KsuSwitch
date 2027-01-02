@@ -1,6 +1,6 @@
 id=ksuswitch
 name=KsuSwitch
-version=v0.2.0
-versionCode=2
+version=v0.2.1
+versionCode=3
 author=Ujhhgtg
 description=Weaving multi-manager support into your KernelSU so you don't have to do it yourself or use sloppy forks
