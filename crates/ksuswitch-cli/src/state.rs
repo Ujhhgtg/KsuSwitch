@@ -4,7 +4,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use ksuswitch_core::{
-    compat::{BackendId, ForkProfile, merge_profiles},
+    compat::{BackendId, ForkProfile, builtin_profiles, merge_profiles},
     trial::{DEFAULT_TRIAL_SECS, Decision, PreviousStatus, Selection, Trial},
 };
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,8 @@ pub struct State {
     pub dm_owned: Option<DmOwned>,
     pub active_backend: Option<BackendId>,
     pub last_boot: String,
+    // last_boot is also set during early service replay, before ksud's completed stage.
+    pub completed_boot: String,
     pub failures: u32,
 }
 
@@ -98,6 +100,10 @@ fn read_json_or_default<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> 
 }
 
 fn write_json_atomic<T: Serialize>(dir: &Path, filename: &str, value: &T) -> Result<()> {
+    write_atomic(dir, filename, &serde_json::to_vec_pretty(value)?)
+}
+
+fn write_atomic(dir: &Path, filename: &str, data: &[u8]) -> Result<()> {
     let tmp = dir.join(format!("{filename}.tmp"));
     let mut file = OpenOptions::new()
         .create(true)
@@ -105,7 +111,7 @@ fn write_json_atomic<T: Serialize>(dir: &Path, filename: &str, value: &T) -> Res
         .write(true)
         .mode(0o600)
         .open(&tmp)?;
-    file.write_all(&serde_json::to_vec_pretty(value)?)?;
+    file.write_all(data)?;
     file.write_all(b"\n")?;
     file.sync_all()?;
     fs::rename(&tmp, dir.join(filename))?;
@@ -188,16 +194,33 @@ pub fn read_logs(max_lines: usize) -> Vec<String> {
 }
 
 impl State {
+    fn target(&self) -> Option<&Selection> {
+        self.trial
+            .as_ref()
+            .map(Trial::target)
+            .or(self.confirmed.as_ref())
+    }
+
+    fn needs_bakasu_boot_id(&self) -> bool {
+        if self.completed_boot.is_empty() || self.completed_boot != self.last_boot {
+            return false;
+        }
+        let Some(target) = self.target() else {
+            return false;
+        };
+        builtin_profiles().iter().any(|profile| {
+            profile.id == "bakasu"
+                && target.package == profile.package
+                && target.signer_sha256.len() == 1
+                && target.signer_sha256.contains(&profile.signer_sha256)
+        })
+    }
+
     fn recorded_backend(&self) -> Result<Option<BackendId>> {
         if let Some(backend) = self.active_backend {
             return Ok(Some(backend));
         }
-        if let Some(selection) = self
-            .trial
-            .as_ref()
-            .map(Trial::target)
-            .or(self.confirmed.as_ref())
-        {
+        if let Some(selection) = self.target() {
             return Ok(Some(BackendId::from_str(&selection.backend)?));
         }
         Ok(self.dm_owned.as_ref().map(|_| BackendId::DynamicManager))
@@ -293,6 +316,21 @@ impl Store {
 
     pub fn log(&self, msg: &str) {
         append_log(&self.dir, msg);
+    }
+
+    fn sync_bakasu_boot_id(&self, device: &Device) {
+        if !self.state.needs_bakasu_boot_id() {
+            return;
+        }
+        let result = device.normal_boot_completed().and_then(|normal| {
+            if normal {
+                write_bakasu_boot_id(Path::new("/data/adb/ksu"), &self.state.completed_boot)?;
+            }
+            Ok(())
+        });
+        if let Err(err) = result {
+            self.log(&format!("BakaSU boot ID sync failed: {err:#}"));
+        }
     }
 
     pub fn prepare(&mut self) -> Result<()> {
@@ -412,6 +450,7 @@ impl Store {
             self.state.failures = 0;
         }
         self.save_state()?;
+        self.sync_bakasu_boot_id(device);
         let mode = self.state.trial.as_ref().map_or("direct", Trial::id);
         self.log(&format!(
             "apply({mode}): pkg={package} uid={} backend={backend}",
@@ -632,6 +671,12 @@ impl Store {
     }
 
     pub fn resume(&mut self, completed: bool) -> Result<()> {
+        let boot = proc_value("boot_id")?;
+        // Remember the completed callback even if the first switch happens later.
+        if completed && self.state.completed_boot != boot {
+            self.state.completed_boot.clone_from(&boot);
+            self.save_state()?;
+        }
         if self.state.confirmed.is_none()
             && self.state.trial.is_none()
             && self.state.recovery.is_none()
@@ -641,7 +686,11 @@ impl Store {
 
         let device = Device::load(self.config.preferred_backend, self.state.dm_owned.as_ref())?;
 
-        self.resume_device(&device, completed, proc_value("boot_id")?)
+        self.resume_device(&device, completed, boot)?;
+        if completed {
+            self.sync_bakasu_boot_id(&device);
+        }
+        Ok(())
     }
 
     fn resume_device(&mut self, device: &Device, completed: bool, boot: String) -> Result<()> {
@@ -716,6 +765,17 @@ impl Store {
         let _ = ensure_monitor_running();
         Ok(())
     }
+}
+
+fn write_bakasu_boot_id(dir: &Path, boot: &str) -> Result<()> {
+    const MARKER: &str = ".last_success_boot_id";
+    match fs::read_to_string(dir.join(MARKER)) {
+        Ok(current) if current.trim() == boot => return Ok(()),
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    write_atomic(dir, MARKER, boot.as_bytes())
 }
 
 fn spawn_timer(id: &str) -> Result<()> {
@@ -1210,6 +1270,76 @@ mod tests {
             signer_sha256: ["a".repeat(64)].into(),
             backend: backend.as_str().into(),
         }
+    }
+
+    #[test]
+    fn bakasu_boot_id_depends_on_completed_boot_and_target_only() {
+        let manager = |id: &str| {
+            let profile = builtin_profiles().into_iter().find(|p| p.id == id).unwrap();
+            Selection {
+                package: profile.package,
+                signer_sha256: [profile.signer_sha256].into(),
+                ..selection(BackendId::CompanionLkm)
+            }
+        };
+        with_store(|store| {
+            store.resume(false).unwrap();
+            assert!(store.state.completed_boot.is_empty());
+            store.resume(true).unwrap();
+            let mut state: State = read_json_or_default(&store.dir.join("state.json")).unwrap();
+            state.last_boot = proc_value("boot_id").unwrap();
+            assert!(!state.needs_bakasu_boot_id());
+            state.confirmed = Some(manager("bakasu"));
+            for baseline in [
+                None,
+                Some(manager("kernelsu")),
+                Some(manager("kernelsu_next")),
+                Some(selection(BackendId::DynamicManager)),
+            ] {
+                state.baseline = baseline;
+                assert!(state.needs_bakasu_boot_id());
+            }
+
+            for (previous, target) in [("bakasu", "kernelsu"), ("kernelsu_next", "bakasu")] {
+                state.confirmed = Some(manager(previous));
+                state.trial = Some(
+                    Trial::start(
+                        "trial".into(),
+                        state.last_boot.clone(),
+                        0,
+                        1000,
+                        state.confirmed.clone(),
+                        manager(target),
+                    )
+                    .unwrap(),
+                );
+                assert_eq!(state.needs_bakasu_boot_id(), target == "bakasu");
+            }
+            state.trial = None;
+
+            state.confirmed = Some(manager("bakasu"));
+            state.confirmed.as_mut().unwrap().signer_sha256 = ["unknown".into()].into();
+            assert!(!state.needs_bakasu_boot_id());
+            state.confirmed = Some(manager("bakasu"));
+            state.last_boot = "new-boot".into();
+            assert!(!state.needs_bakasu_boot_id());
+        });
+    }
+
+    #[test]
+    fn bakasu_marker_is_plain_text_and_only_replaced_for_a_new_boot() {
+        use std::os::unix::fs::MetadataExt;
+        with_store(|store| {
+            let marker = store.dir.join(".last_success_boot_id");
+            write_bakasu_boot_id(&store.dir, "first").unwrap();
+            assert_eq!(fs::read_to_string(&marker).unwrap(), "first\n");
+            let original = marker.metadata().unwrap();
+            assert_eq!(original.mode() & 0o777, 0o600);
+            write_bakasu_boot_id(&store.dir, "first").unwrap();
+            assert_eq!(marker.metadata().unwrap().ino(), original.ino());
+            write_bakasu_boot_id(&store.dir, "second").unwrap();
+            assert_eq!(fs::read_to_string(&marker).unwrap(), "second\n");
+        });
     }
 
     #[test]

@@ -41,6 +41,7 @@ pub const fn ioc(dir: u32, ty: u8, nr: u8, size: usize) -> u32 {
 
 pub const KSU_IOCTL_GET_INFO: u32 = ioc(IOC_READ, b'K', 2, size_of::<KsuGetInfoCmd>());
 pub const KSU_IOCTL_GET_INFO_LEGACY: u32 = ioc(IOC_READ, b'K', 2, 0);
+pub const KSU_IOCTL_CHECK_SAFEMODE: u32 = ioc(IOC_READ, b'K', 5, 0);
 pub const KSU_IOCTL_GET_MANAGER_APPID: u32 = ioc(IOC_READ, b'K', 10, 0);
 pub const KSU_IOCTL_MANAGE_MARK: u32 = ioc(IOC_READ | IOC_WRITE, b'K', 16, 0);
 pub const KSU_IOCTL_LOOKUP_SYMBOLS: u32 =
@@ -261,6 +262,13 @@ impl KsuDriver {
         Ok((cmd, false))
     }
 
+    pub fn is_safe_mode(&self) -> Result<bool> {
+        let mut in_safe_mode = 0u8;
+        self.ioctl_raw(KSU_IOCTL_CHECK_SAFEMODE, &mut in_safe_mode)
+            .context("KSU_IOCTL_CHECK_SAFEMODE")?;
+        Ok(in_safe_mode != 0)
+    }
+
     pub fn get_manager_appid(&self) -> Result<u32> {
         let mut cmd = KsuGetManagerAppidCmd {
             appid: KSU_INVALID_APPID,
@@ -370,6 +378,7 @@ mod tests {
 
         assert_eq!(KSU_IOCTL_GET_INFO, 0x8010_4b02);
         assert_eq!(KSU_IOCTL_GET_INFO_LEGACY, 0x8000_4b02);
+        assert_eq!(KSU_IOCTL_CHECK_SAFEMODE, 0x8000_4b05);
         assert_eq!(KSU_IOCTL_GET_MANAGER_APPID, 0x8000_4b0a);
         assert_eq!(KSU_IOCTL_MANAGE_MARK, 0xc000_4b10);
         assert_eq!(KSU_IOCTL_LOOKUP_SYMBOLS, 0x4018_4b16);

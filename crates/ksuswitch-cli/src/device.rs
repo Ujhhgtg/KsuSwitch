@@ -10,7 +10,7 @@ use ksuswitch_core::{
     packages::InstalledApp,
     profile::{PrimaryProfile, parse_profile},
     trial::Selection,
-    uapi::{KSU_INVALID_APPID, KsuDriver, is_ordinary_app_uid},
+    uapi::{KSU_GET_INFO_FLAG_LATE_LOAD, KSU_INVALID_APPID, KsuDriver, is_ordinary_app_uid},
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, os::unix::fs::MetadataExt, path::Path, str::FromStr};
@@ -220,6 +220,20 @@ impl Device {
         };
 
         Ok((app.clone(), apk, selection, backend))
+    }
+
+    pub fn normal_boot_completed(&self) -> Result<bool> {
+        let caps = self.caps.as_ref().context("kernel_info_unavailable")?;
+        if caps.flags & KSU_GET_INFO_FLAG_LATE_LOAD != 0 {
+            return Ok(false);
+        }
+        let driver = self.driver.as_ref().context("driver_unavailable")?;
+        Ok(
+            command("/system/bin/getprop", &["sys.boot_completed"])?.trim() == "1"
+                && command("/system/bin/getprop", &["persist.sys.safemode"])?.trim() != "1"
+                && command("/system/bin/getprop", &["ro.sys.safemode"])?.trim() != "1"
+                && !driver.is_safe_mode()?,
+        )
     }
 
     pub fn read_current_package(&self, backend: BackendId) -> Result<Option<String>> {
